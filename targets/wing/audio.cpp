@@ -7,6 +7,8 @@ typedef char ActiveSlotsFitBothDirections[
 
 #if WING_DSP != 4
 void wingProcessStrips(const WingRxBlock rx, WingTxBlock tx);
+#else
+void wingProcessOverdrive(const WingRxBlock rx, WingTxBlock tx);
 #endif
 
 void wingAudioProcess(const WingRxBlock rx, WingTxBlock tx) {
@@ -23,5 +25,7 @@ void wingAudioProcess(const WingRxBlock rx, WingTxBlock tx) {
     }
 #if WING_DSP != 4
     wingProcessStrips(rx, tx);
+#else
+    wingProcessOverdrive(rx, tx);
 #endif
 }

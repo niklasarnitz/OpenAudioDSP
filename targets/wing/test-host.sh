@@ -4,6 +4,7 @@ set -eu
 
 wing=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root=$wing/../..
+fx=$root/src/effects
 if [ ! -f "$root/include/openaudiodsp/eq.h" ]; then
     echo 'WING strips require the shared kernels from OpenAudioDSP PR #1' >&2
     exit 1
@@ -16,6 +17,10 @@ cat > "$build/filter.h" <<'EOF'
 #include <stdlib.h>
 static inline void biquad_trans(float *x, const float *c, float *s, int n, int bands) { abort(); }
 EOF
+for header in matrix vector stats window; do touch "$build/$header.h"; done
+cat > "$build/builtins.h" <<'EOF'
+inline float fclipf(float x, float limit) { return x > limit ? limit : x < -limit ? -limit : x; }
+EOF
 for kernel in gate compressor eq; do
     "${CC:-cc}" -O2 -Dpm= -I"$root/include" -I"$build" \
         -c "$root/src/mixer/$kernel.c" -o "$build/$kernel.o"
@@ -24,11 +29,13 @@ done
 for dsp in 1 2 3 4; do
     set --
     if [ "$dsp" != 4 ]; then
-        set -- "$wing/strips.cpp" "$build/gate.o" "$build/compressor.o" "$build/eq.o"
+        set -- -I"$root/include" "$wing/strips.cpp" "$build/gate.o" "$build/compressor.o" "$build/eq.o"
+    else
+        set -- -I"$build" -I"$wing" -I"$fx" "$wing/overdrive.cpp" "$fx/fxBase.cpp" "$fx/fxOverdrive.cpp"
     fi
     "${CC:-cc}" -std=c99 -O2 -DWING_DSP="$dsp" -c "$wing/runtime.c" -o "$build/runtime.o"
-    "${CXX:-c++}" -O2 -Dpm= -DWING_TEST_HOST -DWING_DSP="$dsp" -I"$root/include" \
-        "$wing/audio.cpp" "$wing/audio_test.cpp" "$build/runtime.o" "$@" -o "$build/dsp$dsp"
+    "${CXX:-c++}" -O2 -Dpm= -DWING_TEST_HOST -DWING_DSP="$dsp" \
+        "$wing/audio.cpp" "$wing/audio_test.cpp" "$build/runtime.o" "$@" -lm -o "$build/dsp$dsp"
     "$build/dsp$dsp"
     printf 'DSP%s WING block and WDSP vectors passed\n' "$dsp"
 done

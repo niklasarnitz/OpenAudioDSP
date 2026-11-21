@@ -20,7 +20,8 @@ BOARD_PROFILE = WING / "dsp_board_profile.json"
 TARGETS = (1, 2, 3, 4)
 COMMON = ["targets/wing/audio.cpp", "targets/wing/runtime.c"]
 STRIPS = ["targets/wing/strips.cpp", *(f"src/mixer/{name}.c" for name in ("gate", "eq", "compressor"))]
-INCLUDES = ("targets/wing", "include")
+OVERDRIVE = ["targets/wing/overdrive.cpp", "src/effects/fxBase.cpp", "src/effects/fxOverdrive.cpp"]
+INCLUDES = ("targets/wing", "include", "src/effects")
 
 
 def main():
@@ -46,9 +47,11 @@ def main():
     loader_flags = (*target_flags, "-bSPIHOST", "-fBINARY", "-HostWidth", "8")
     entry = ["targets/wing/audio_test.cpp"] if args.sim else ["targets/wing/sport.c", "targets/wing/runtime-spi.c"]
     elfloader = not args.sim and not args.dxe_only
-    headers = [WING / name for name in ("profile.h", "audio.h", "runtime.h", "version.h")]
+    headers = [WING / name for name in ("profile.h", "audio.h", "runtime.h", "version.h", "defines.h")]
+    headers += [ROOT / "src/effects" / f"{name}.h" for name in (
+        "dsp2", "fxBase", "fxOverdrive", "helperFcn", "fastApproxMath")]
     kernels = [ROOT / "include/openaudiodsp" / f"{name}.h" for name in ("gate", "eq", "compressor")]
-    paths = [ROOT / f for f in [*COMMON, *entry, *STRIPS]] + headers + kernels + [Path(__file__).resolve(), BOARD_PROFILE]
+    paths = [ROOT / f for f in [*COMMON, *entry, *STRIPS, *OVERDRIVE]] + headers + kernels + [Path(__file__).resolve(), BOARD_PROFILE]
     if not all(path.is_file() for path in kernels):
         parser.error("WING strips require the shared kernels from OpenAudioDSP PR #1")
     inputs = {p.relative_to(ROOT).as_posix(): p.read_bytes() for p in paths}
@@ -88,7 +91,7 @@ def main():
             stage = cwd / "output"
             stage.mkdir()
             for dsp in TARGETS:
-                sources = [*entry, *COMMON, *(STRIPS if dsp != 4 else [])]
+                sources = [*entry, *COMMON, *(STRIPS if dsp != 4 else OVERDRIVE)]
                 objects = []
                 for source in sources:
                     obj = f"{src}{dsp}_{Path(source).stem}.doj"
@@ -111,7 +114,7 @@ def main():
                     sim = run("sim", dxe, "wing_test_done", "wing_test_result", "4", "120000",
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout
                     print(sim)
-                    expected = {1: 1879, 2: 1095, 3: 599, 4: 517}[dsp]
+                    expected = {1: 1879, 2: 1095, 3: 599, 4: 1043}[dsp]
                     result_file = re.search(r"=== ([\w./-]+\.simres\.txt) ===", sim)
                     if result_file and result_file[1].startswith(src):
                         cleanup.append(result_file[1])
