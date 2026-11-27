@@ -47,6 +47,7 @@
 #include "audio.h"
 #include "fx.h"
 #include "spi.h"
+#include "comm.h"
 
 // global data
 volatile uint32_t cyclemap[CYCLEMAP_SIZE];
@@ -112,7 +113,7 @@ int main()
 	// turn-off LED
 	sysreg_bit_set(sysreg_FLAGS, FLG7);
 
-	cyclemap[0] = 0; // cycles in audioProcessData()
+	cyclemap[0] = 0; // audio block work, including deferred channel EQ update
 	cyclemap[1] = 0; // DataInput
 	cyclemap[2] = 0; // InputDelay/Routing
 	cyclemap[3] = 0; // Lowcut
@@ -153,6 +154,7 @@ int main()
 			audioReady = false;
 			audioProcessData(); // process audio
 			spiTimeoutCounter++; // will be incremented every 333 microseconds
+			commApplyPendingChannelEq();
 
 			STOP_CYCLE_COUNT(cyclemap[0], cycletemp);
 		}
