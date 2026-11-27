@@ -8,6 +8,7 @@
 #include "version.h"
 #include "defines.h"
 #include "openaudiodsp/compressor.h"
+#include "openaudiodsp/dbx160.h"
 #include "openaudiodsp/gate.h"
 
 // general includes
@@ -48,8 +49,12 @@ struct
 
 	sGateState gateState[MAX_CHAN_FULLFEATURED];
 
-	bool compressorEnable[MAX_CHAN_FULLFEATURED];
+	// compressor selection per channel: on/off plus a model ID (COMPRESSOR_MODEL_*)
+	bool compressorOn[MAX_CHAN_FULLFEATURED];
+	unsigned char compressorModel[MAX_CHAN_FULLFEATURED];
+	unsigned char compressorMode[MAX_CHAN_FULLFEATURED]; // COMPRESSOR_MODE_*: PROCESS when on and model STOCK, SKIP when on and model DBX160, else BYPASS
 	sCompressorState compressorState[MAX_CHAN_FULLFEATURED];
+	sDbx160State dbx160State[MAX_CHAN_FULLFEATURED];
 
 	bool eqActive[CHANNELS_WITH_4BD_EQ];
 
@@ -94,6 +99,9 @@ struct
 
 	sGate dspChannelGate[MAX_CHAN_FULLFEATURED]; // gate or primary source expander
 	sCompressor dspChannelCompressor[MAX_CHAN_FULLFEATURED];
+	sDbx160 dspChannelDbx160[MAX_CHAN_FULLFEATURED];
+	int dbx160Channels[MAX_CHAN_FULLFEATURED]; // enabled "160" channels, rebuilt on every 'c'/'d' command
+	int dbx160ChannelCount;
 	bool dspChannelSolo[MAX_CHAN_FPGA + MAX_DSP2_FXRETURN + MAX_MIXBUS];
 
 	short monitorChannelTapPoint;

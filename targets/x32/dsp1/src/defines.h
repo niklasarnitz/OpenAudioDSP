@@ -41,6 +41,7 @@
 #define SPI_DATA_CYCLE_MAP_STARTINDEX 5
 #define SPI_DATA_VU_DATA_STARTINDEX SPI_DATA_CYCLE_MAP_STARTINDEX + CYCLEMAP_SIZE
 #define SPI_DMA_COMMDATA_SIZE 3 + CYCLEMAP_SIZE + MAX_CHAN_FPGA + 3 + 100
+#define SPI_DATA_DBX160_GAIN_STARTINDEX (SPI_DATA_VU_DATA_STARTINDEX + DSP_BUF_IDX_TALKBACK) // behind the meters of DSP channels 1-92: linear gain of the "160" compressor mode per full-featured channel
 
 #define SDRAM_START  			0x04000000	// start address of SDRAM on Bank1 (nMS1)
 #define SDRAM_AUDIO_START  		0x04200000	// start address of audio-data in SDRAM on Bank1 (nMS1)

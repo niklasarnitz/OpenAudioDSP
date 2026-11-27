@@ -23,8 +23,8 @@ static void test_rms_attack_and_ranges(void) {
     }
     memcpy(original, input, sizeof(input));
     memcpy(originalSettings, settings, sizeof(settings));
-    const bool enabled[] = {true, false, true};
-    compressorProcessBatch(input + 1, output + 1, settings + 1, states + 1, enabled, 3, 1.0f);
+    const unsigned char modes[] = {COMPRESSOR_MODE_PROCESS, COMPRESSOR_MODE_BYPASS, COMPRESSOR_MODE_PROCESS};
+    compressorProcessBatch(input + 1, output + 1, settings + 1, states + 1, modes, 3, 1.0f);
     assert(memcmp(original, input, sizeof(input)) == 0);
     assert(memcmp(originalSettings, settings, sizeof(settings)) == 0);
 
@@ -95,9 +95,15 @@ static void test_scaling_in_place_and_controls(void) {
         raw[0][s] = ldexpf(input[0][s], 31);
     }
     memcpy(inPlace, input, sizeof(input));
-    const bool disabled = false;
-    compressorProcessBatch(inPlace, inPlace, &settings, &aliasState, &disabled, 1, 1.0f);
+    const unsigned char bypass = COMPRESSOR_MODE_BYPASS, skip = COMPRESSOR_MODE_SKIP;
+    compressorProcessBatch(inPlace, inPlace, &settings, &aliasState, &bypass, 1, 1.0f);
     assert(memcmp(input, inPlace, sizeof(input)) == 0);
+    assert(aliasState.envelope == 1.0f && aliasState.holdTimer == 0);
+
+    /* SKIP: another batch owns the output, so neither output nor state change. */
+    for (int s = 0; s < 16; s++) output[0][s] = 37.0f;
+    compressorProcessBatch(input, output, &settings, &aliasState, &skip, 1, 1.0f);
+    for (int s = 0; s < 16; s++) assert(output[0][s] == 37.0f);
     assert(aliasState.envelope == 1.0f && aliasState.holdTimer == 0);
     compressorProcessBatch(input, output, &settings, &state, NULL, 1, 1.0f);
     compressorProcessBatch(raw, rawOutput, &settings, &rawState, NULL, 1, 0x1p-31f);

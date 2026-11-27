@@ -6,11 +6,14 @@ build=$(mktemp -d "${TMPDIR:-/tmp}/openaudiodsp-host.XXXXXX")
 trap 'rm -rf "$build"' EXIT
 trap 'exit 1' HUP INT TERM
 
-for kernel in fader gate compressor eq1084 eqp1a; do
+for kernel in fader gate compressor eq1084 eqp1a dbx160; do
+    extra=
+    # the 160 test also runs the stock batch, as DSP1 does
+    [ "$kernel" = dbx160 ] && extra="$root/src/mixer/compressor.c"
     # CFLAGS intentionally splits into compiler arguments.
     "${CC:-cc}" -std=c99 -pedantic-errors -Wall -Wextra -Werror -Wno-unknown-pragmas \
         ${CFLAGS:--O2} -ffp-contract=off -UNDEBUG -I"$root/include" \
-        "$root/src/mixer/$kernel.c" "$root/tests/host/test_$kernel.c" \
+        "$root/src/mixer/$kernel.c" $extra "$root/tests/host/test_$kernel.c" \
         -lm -o "$build/test_$kernel"
     "$build/test_$kernel"
 done

@@ -73,6 +73,8 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 		index 'p': EQP-1A program EQ
 		index 'r': reset
 	'c' compressor
+		index 0: compressor settings, on/off and model ID (0 = stock, 1 = "160")
+		index 'd': "160" compressor settings
 	'a' auxiliary
 		index 0: led-control
 	*/
@@ -373,7 +375,7 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 				return;
 			}
 
-			if (valueCount == 7) {
+			if ((index == 0) && (valueCount == 8)) {
 				dsp.dspChannelCompressor[channel].value_thresholdDb = floatValues[0];
 				//dsp.dspChannelCompressor[channel].value_threshold = dbToLinear_fast(floatValues[0]) * FLOAT_NORM_TO_INT32;
 				dsp.dspChannelCompressor[channel].value_1_minus_1_by_ratio = floatValues[1]; // here the precalculated (1.0f - 1.0f/ratio) is sent by OMC
@@ -381,7 +383,17 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 				dsp.dspChannelCompressor[channel].value_coeff_attack = floatValues[3];
 				dsp.dspChannelCompressor[channel].value_hold_ticks = floatValues[4];
 				dsp.dspChannelCompressor[channel].value_coeff_release = floatValues[5];
-				dsp.compressorEnable[channel] = (floatValues[6] == 1.0f);
+				dsp.compressorOn[channel] = (floatValues[6] == 1.0f);
+				dsp.compressorModel[channel] = compressorModelFromValue(floatValues[7]);
+				// the model ID selects which compressor runs on this channel; a "160" channel is
+				// not copied by the stock batch, the 160 batch writes its pre-fader output
+				dsp.compressorMode[channel] = dbx160Select(&dsp.dspChannelDbx160[channel], &dsp.dbx160State[channel],
+					dsp.compressorOn[channel], dsp.compressorModel[channel]);
+				dsp.dbx160ChannelCount = dbx160EnabledChannels(dsp.dspChannelDbx160, MAX_CHAN_FULLFEATURED, dsp.dbx160Channels);
+			} else if ((index == 'd') && (valueCount == 4)) {
+				// all values precalculated by OMC, see openaudiodsp/dbx160.h; on/off comes from the model selection
+				dbx160Configure(&dsp.dspChannelDbx160[channel], floatValues[0], floatValues[1],
+					floatValues[2], floatValues[3], dsp.dspChannelDbx160[channel].value_enable);
 			}
 			break;
 		default:

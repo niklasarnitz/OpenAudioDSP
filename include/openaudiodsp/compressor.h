@@ -4,6 +4,19 @@
 
 #include <stdbool.h>
 
+/* Per-channel mode of the batch */
+#define COMPRESSOR_MODE_BYPASS  0  /* copy input to output */
+#define COMPRESSOR_MODE_PROCESS 1  /* compress input into output */
+#define COMPRESSOR_MODE_SKIP    2  /* touch neither output nor state: another
+                                      batch (the "160" mode) writes the output */
+
+/* Compressor model ID per channel, 1 byte, sent as a float by the control
+ * owner. Anything but exactly 1 selects the stock compressor. */
+#define COMPRESSOR_MODEL_STOCK  0
+#define COMPRESSOR_MODEL_DBX160 1
+#define compressorModelFromValue(value) \
+    ((unsigned char)(((value) == 1.0f) ? COMPRESSOR_MODEL_DBX160 : COMPRESSOR_MODEL_STOCK))
+
 #define OPENAUDIODSP_COMPRESSOR_BLOCK_SAMPLES 16
 
 #ifdef __cplusplus
@@ -28,8 +41,9 @@ typedef struct {
 } sCompressorState;
 
 /* Caller owns contiguous buffers, read-only settings and initialized histories.
- * A null enabled mask processes every channel. A disabled channel copies input
- * to output unchanged and preserves its state.
+ * A null modes array processes every channel. A BYPASS channel copies input
+ * to output unchanged and preserves its state; a SKIP channel leaves output
+ * and state untouched.
  * input/output may be identical or disjoint, not partially overlapping; settings
  * and states must be disjoint from samples and each other. Input rows are
  * unqualified for C99 callers but otherwise read-only. No allocation/reset.
@@ -44,7 +58,7 @@ typedef struct {
 void compressorProcessBatch(
     float input[][OPENAUDIODSP_COMPRESSOR_BLOCK_SAMPLES],
     float output[][OPENAUDIODSP_COMPRESSOR_BLOCK_SAMPLES],
-    const sCompressor settings[], sCompressorState states[], const bool enabled[],
+    const sCompressor settings[], sCompressorState states[], const unsigned char modes[],
     int channelCount, float inputScale);
 
 #ifdef __cplusplus
