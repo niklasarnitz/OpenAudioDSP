@@ -64,7 +64,7 @@ void openx32Init(void)
 		dsp_settings.trim_pu[ch] = 1.0f;
 
 		dsp.lowcutEnable[ch] = false;
-		dsp.dspChannelGate[ch].value_enable = false;
+		dsp.dspChannelGate[ch].value_detector = OPENAUDIODSP_GATE_OFF;
 		dsp.gateState[ch].envelope = 1.0f;
 
 		dsp.compressorEnable[ch] = false;

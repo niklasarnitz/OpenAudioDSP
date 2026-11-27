@@ -53,6 +53,7 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 	's' sends to mixbus
 	'm' sends to matrix
 	'g' gate
+		index = gate type ID: 0 stock gate, 1 primary source expander
 	'e' equalizer
 		index 'l': lowcut
 		index 'e': eq
@@ -255,13 +256,27 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 				return;
 			}
 
-			if (valueCount == 6) {
-				dsp.dspChannelGate[channel].value_threshold = floatValues[0];
-				dsp.dspChannelGate[channel].value_gainmin = floatValues[1];
-				dsp.dspChannelGate[channel].value_coeff_attack = floatValues[2];
-				dsp.dspChannelGate[channel].value_hold_ticks = floatValues[3];
-				dsp.dspChannelGate[channel].value_coeff_release = floatValues[4];
-				dsp.dspChannelGate[channel].value_enable = (floatValues[5] == 1.0f);
+			// gate: threshold, gainmin (unused), attack, hold, release, enable
+			// PSE: threshold, depth, attack, hold, release, detector (0 off, 1 RMS, 2 peak), detector decay
+			{
+				bool pse = (index == OPENAUDIODSP_GATE_TYPE_PSE) && (valueCount == 7);
+				if (pse || ((index == OPENAUDIODSP_GATE_TYPE_STOCK) && (valueCount == 6))) {
+					sGate* gate = &dsp.dspChannelGate[channel];
+					gate->value_type = index;
+					gate->value_threshold_sq = floatValues[0] * floatValues[0];
+					gate->value_floor = pse ? floatValues[1] : 0.0f;
+					gate->value_coeff_attack = floatValues[2];
+					gate->value_hold_ticks = floatValues[3];
+					gate->value_coeff_release = floatValues[4];
+					gate->value_detector_decay = pse ? floatValues[6] : 0.0f;
+					if (pse) {
+						gate->value_detector = floatValues[5];
+						// the PSE has no hold; drop a hold left over from gate mode
+						dsp.gateState[channel].holdTimer = 0;
+					} else {
+						gate->value_detector = (floatValues[5] == 1.0f) ? OPENAUDIODSP_GATE_RMS : OPENAUDIODSP_GATE_OFF;
+					}
+				}
 			}
 			break;
 		case 'e': // Equalizer/Filter

@@ -92,7 +92,7 @@ struct
 	float* inputSourcePtr[MAX_CHAN_FPGA];
 	float* outputSourcePtr[MAX_CHAN_FPGA + MAX_CHAN_DSP2];
 
-	sGate dspChannelGate[MAX_CHAN_FULLFEATURED];
+	sGate dspChannelGate[MAX_CHAN_FULLFEATURED]; // gate or primary source expander
 	sCompressor dspChannelCompressor[MAX_CHAN_FULLFEATURED];
 	bool dspChannelSolo[MAX_CHAN_FPGA + MAX_DSP2_FXRETURN + MAX_MIXBUS];
 
