@@ -25,6 +25,7 @@
 #include "audio.h"
 #include "audio_io.h"
 #include "channel_eq1084.h"
+#include "channel_eqp1a.h"
 #include "fx.h"
 #include "openaudiodsp/compressor.h"
 #include "openaudiodsp/eq.h"
@@ -508,6 +509,7 @@ void audioProcessData(void)
 		&dsp.peqCoeffs_4BD_EQ[0][0], &dsp.peqStates_4BD_EQ[0][0],
 		CHANNELS_WITH_4BD_EQ - MAX_MAIN, EQ_4BD_BANDS);
 	channelEq1084Process(&audioBuffer[TAP_POST_EQ][DSP_BUF_IDX_DSPCHANNEL]);
+	channelEqp1aProcess(&audioBuffer[TAP_POST_EQ][DSP_BUF_IDX_DSPCHANNEL]);
 #if DEBUG_COUNT_CYCLES_DETAIL
 	STOP_CYCLE_COUNT(cyclemap[5], cycletemp);
 #endif

@@ -24,10 +24,12 @@
 
 #include "comm.h"
 #include "channel_eq1084.h"
+#include "channel_eqp1a.h"
 
 void commApplyPendingChannelEq(void) {
 	const int channel = channelEq1084ApplyPending(dsp_settings.samplerate);
 	if (channel < 0) return;
+	channelEqp1aDisable(channel);
 	if (dsp.eqActive[channel]) {
 		memset(&dsp.peqStates_4BD_EQ[channel][0], 0, 2 * EQ_4BD_BANDS * sizeof(float));
 	}
@@ -68,6 +70,7 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 		index 'l': lowcut
 		index 'e': eq
 		index 'n': 1084 channel EQ
+		index 'p': EQP-1A program EQ
 		index 'r': reset
 	'c' compressor
 	'a' auxiliary
@@ -310,6 +313,7 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 
 					if ((valueCount == (5 * EQ_4BD_BANDS) + 1) && (channel < CHANNELS_WITH_4BD_EQ)) {
 						channelEq1084Disable(channel);
+						channelEqp1aDisable(channel);
 						// copy biquad-coefficients
 						memcpy(&dsp.peqCoeffs_4BD_EQ[channel][0], &floatValues[0], (valueCount - 1) * sizeof(float));
 						dsp.eqActive[channel] = floatValues[5 * EQ_4BD_BANDS] != 0;
@@ -318,8 +322,20 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 				case 'n': // 1084 instead of the stock PEQ
 					channelEq1084Queue(channel, valueCount, floatValues);
 					break;
+				case 'p': // EQP-1A program EQ instead of the stock PEQ
+					if (channelEqp1aConfigure(channel, valueCount, floatValues)) {
+						if ((valueCount > 1) && (channel < MAX_CHAN_FPGA)) {
+							channelEq1084Disable(channel);
+							if (dsp.eqActive[channel]) {
+								memset(&dsp.peqStates_4BD_EQ[channel][0], 0, 2 * EQ_4BD_BANDS * sizeof(float));
+							}
+							dsp.eqActive[channel] = false;
+						}
+					}
+					break;
 				case 'r': // reset channel-parameters
 					channelEq1084Disable(channel);
+					channelEqp1aDisable(channel);
 					if (channel < MAX_CHAN_FULLFEATURED) {
 						// init single-pole lowcut (50 Hz) and clear its state
 						dsp.lowcutCoeff[channel] = 0.993497573586;

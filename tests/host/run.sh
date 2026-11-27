@@ -6,7 +6,7 @@ build=$(mktemp -d "${TMPDIR:-/tmp}/openaudiodsp-host.XXXXXX")
 trap 'rm -rf "$build"' EXIT
 trap 'exit 1' HUP INT TERM
 
-for kernel in fader gate compressor eq1084; do
+for kernel in fader gate compressor eq1084 eqp1a; do
     # CFLAGS intentionally splits into compiler arguments.
     "${CC:-cc}" -std=c99 -pedantic-errors -Wall -Wextra -Werror -Wno-unknown-pragmas \
         ${CFLAGS:--O2} -ffp-contract=off -UNDEBUG -I"$root/include" \
@@ -21,3 +21,9 @@ target="$root/targets/x32/dsp1/src"
     "$root/src/mixer/eq1084.c" "$target/channel_eq1084.c" \
     "$root/tests/host/test_channel_eq1084.c" -lm -o "$build/test_channel_eq1084"
 "$build/test_channel_eq1084"
+
+"${CC:-cc}" -std=c99 -pedantic-errors -Wall -Wextra -Werror -Wno-unknown-pragmas \
+    ${CFLAGS:--O2} -ffp-contract=off -UNDEBUG -I"$root/include" -I"$target" -I"$root/src/mixer" \
+    "$root/src/mixer/eqp1a.c" "$target/channel_eqp1a.c" \
+    "$root/tests/host/test_channel_eqp1a.c" -lm -o "$build/test_channel_eqp1a"
+"$build/test_channel_eqp1a"
