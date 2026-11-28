@@ -9,6 +9,12 @@ if [ ! -f "$root/include/openaudiodsp/eq.h" ]; then
     echo 'WING strips require the shared kernels from OpenAudioDSP PR #1' >&2
     exit 1
 fi
+# sport.c's PLL setting is only right for the CLKIN the board profile declares.
+clkin=$(sed -n 's/^#define WING_CLKIN_HZ \([0-9][0-9]*\)$/\1/p' "$wing/profile.h")
+if ! grep -q "^  \"clkin_hz\": $clkin,\$" "$wing/dsp_board_profile.json"; then
+    echo "WING_CLKIN_HZ ($clkin) differs from the board profile's clkin_hz" >&2
+    exit 1
+fi
 build=$(mktemp -d "${TMPDIR:-/tmp}/openaudiodsp-wing.XXXXXX")
 trap 'rm -rf "$build"' EXIT
 

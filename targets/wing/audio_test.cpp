@@ -52,7 +52,7 @@ static void identify() {
     const uint32_t replyCrc[] = {0x69691c2a, 0xc1d459d9, 0x0c52e30c, 0x9cbdd8fb};
     const uint32_t armedCrc[] = {0x2d184887, 0xaee58879, 0x98aae356, 0x194381f2};
     const uint32_t faultReplyCrc[] = {0xeffd6e84, 0x47402b77, 0x8ac691a2, 0x1a29aa55};
-    const uint32_t faultCrc[] = {0xc182961b, 0x427f56e5, 0x74303dca, 0xf5d95f6e};
+    const uint32_t faultCrc[] = {0x425a80b1, 0xc1a7404f, 0xf7e82b60, 0x760149c4};
     const int core = WING_DSP - 1;
     unsigned char req[WING_REQUEST] = {0x57, 0x44, 0x53, 0x50, 0x18, 0x27, 0x46, 0x91};
     unsigned char reply[WING_IDENTIFY_REPLY];
@@ -76,12 +76,12 @@ static void identify() {
     check(wingRuntimeRequest(req, reply, &armed) == WING_IDENTIFY_REPLY &&
           memcmp(reply, expected, sizeof(reply)) == 0);
 
-    WingRuntimeState stalled = state(WING_FAULT, WING_FAULT_STALL, 0x01020304, 393216000);
+    WingRuntimeState stalled = state(WING_FAULT, WING_FAULT_STALL, 0x01020304, 400000000);
     expected[14] = WING_FAULT;
     be32(expected + 20, faultReplyCrc[core]);
     be32(expected + 28, WING_FAULT_STALL);
     be32(expected + 32, 0x01020304);
-    be32(expected + 36, 393216000);
+    be32(expected + 36, 400000000); // WING_CCLK_HZ
     be32(expected + 40, faultCrc[core]);
     check(wingRuntimeRequest(req, reply, &stalled) == WING_IDENTIFY_REPLY &&
           memcmp(reply, expected, sizeof(reply)) == 0);

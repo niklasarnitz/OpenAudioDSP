@@ -6,6 +6,16 @@
 #define WING_BLOCK 16
 #define WING_LANE_SLOTS 16
 
+/* Board profile clkin_hz: the FPGA drives 25 MHz on every DSP CLKIN. sport.c
+ * programs PLLM 16, PLLD 2 for it, as stock does. */
+#define WING_CLKIN_HZ 25000000
+#define WING_CCLK_HZ (16 * WING_CLKIN_HZ)
+/* With INDIV 0, CLKIN x PLLM (here CCLK) must not exceed half the 800 MHz
+ * fVCO maximum; slave TX at 24.576 MHz BCLK needs CCLK of 393.216 MHz. */
+#if WING_CCLK_HZ > 400000000 || WING_CCLK_HZ < 393216000
+#error WING PLL setting does not fit the board CLKIN
+#endif
+
 /* Each port lists its SPORT number and DAI data pin(s) in A/B lane order. */
 #define WING_RX_CLOCK 08
 #define WING_RX_FS 14

@@ -168,7 +168,31 @@ static void fault(unsigned cause) {
     for (;;) poll(); // report the fault until external reset
 }
 
+static void wait(int cycles) {
+    for (int i = 0; i < cycles; ++i) asm volatile("nop;");
+}
+
+/* CCLK = 2 x PLLM x CLKIN / PLLD = WING_CCLK_HZ, whatever CLK_CFG1-0 selected
+ * for reset. Program the stock input image's final PMCTL (0x8c100-0x8c127):
+ * PLLM 16, PLLD 2, INDIV 0, SDCKR 3. ADI EE-290 approach 2: change the
+ * multiplier and INDIV only in bypass, where the core runs at CLKIN, and wait
+ * 4096 cycles there for lock; load PLLD with DIVEN in a later write than
+ * PLLBP, then wait 16 CCLK. SDRAM is unused; SDCKR 3 keeps its clock where
+ * stock has it. */
+static void programPll(void) {
+    uint32_t pmctl = (*pPMCTL & ~(PLLM63 | PLLD16 | INDIV | DIVEN | PLLBP | SDCKR3_5 | SDCKR4)) |
+                     PLLM16 | PLLD2 | SDCKR3;
+    *pPMCTL = pmctl | PLLBP;
+    wait(4096);
+    *pPMCTL = pmctl;
+    wait(1);
+    *pPMCTL = pmctl | DIVEN;
+    wait(16);
+}
+
 int main(void) {
+    // Before any SPORT runs: blockDone's CCLK measurement starts at the first block.
+    programPll();
     armSport();
     state.flags = WING_ARMED;
     wingRuntimeSpiInit();

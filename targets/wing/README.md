@@ -8,9 +8,10 @@ first stereo pair. Startup bypass is bit-exact on every core.
 ## Paired audio link
 
 Use the byte-identical [stock-direction TDM16 board profile](dsp_board_profile.json),
-SHA-256 `3b29934cdc1c704de69b6b028bc71387ab7c50cb74e811fb35ca0f64664a3e9d`.
-Stock supplied pin directions, not the logical slot map. The FPGA is clock
-master: 48 kHz, 16 × 32-bit words per lane, 24.576 MHz BCLK, MSB first, signed
+SHA-256 `1849b434f1c5a974d67a49795cff04ec26caa582a1336396ae022934aab9ee6a`
+(OpenAudioFPGA `consoles/wing/profile-tdm16.json`). Stock supplied pin
+directions, not the logical slot map. All four cores have a reset (A9 is
+DSP3's) and a 25 MHz CLKIN. The FPGA is clock master: 48 kHz, 16 × 32-bit words per lane, 24.576 MHz BCLK, MSB first, signed
 Q4.28. RX and TX clocks and FS must be phase-aligned; active-high FS spans
 one BCLK, one BCLK before slot 0's MSB. RX uses DAI08/14; TX uses DAI04/18.
 Linear slot = `16 × lane + slot`; SPORT lanes are ordered A before B.
@@ -69,8 +70,11 @@ idle nothing moves and the core stays armed with a constant block count; a
 host that sees the count stop while FS runs must treat the core as stalled.
 CCLK is the cycle count over 3000 blocks, one second at the FPGA's 48 kHz FS,
 updated every second; it reads `0` until FS has run for one second. It is only
-as accurate as FS. The firmware does not program the PLL, so this is the boot
-CCLK; slave TX needs at least 393,216,000 Hz.
+as accurate as FS. Before arming any SPORT the firmware programs the PLL for
+the profile's 25 MHz CLKIN as the stock DSP code does (PMCTL PLLM 16, PLLD 2,
+INDIV 0: 800 MHz VCO, 400 MHz CCLK), so a healthy core reports about
+400,000,000 Hz; slave TX needs at least 393,216,000 Hz. The measurement
+starts with the first block, after the PLL has locked.
 
 ## Local strip processing (DSP1–3)
 
@@ -111,10 +115,14 @@ generate loaders. `--sim` runs numerical block vectors on the ADSP-21371
 simulator, not a 21489 peripheral model.
 
 **Offline only: keep FS and return-valid disabled.** A loader digest identifies
-bytes, not readiness. The firmware does not program PLL or SDRAM. At 24.576 MHz
-BCLK, slave TX requires nominal CCLK ≥393.216 MHz (ADSP-2148x Rev. H, pp. 23/36).
-Qualify fitted speed grade, CLKIN tolerances, PLL, CKRE=0 and complete board
-timing; do not use the older TDM32 profile. DSP3 reset also remains unqualified.
+bytes, not readiness. The firmware programs the PLL to 400 MHz CCLK from the
+25 MHz CLKIN (`WING_CLKIN_HZ` in `profile.h`, checked against the profile by
+`test-host.sh`) but not SDRAM. At 24.576 MHz BCLK, slave TX requires nominal
+CCLK ≥393.216 MHz (ADSP-2148x Rev. H, pp. 23/36); with INDIV 0, CLKIN × PLLM
+must not exceed half the 800 MHz VCO maximum, which 25 MHz × 16 meets exactly.
+Qualify fitted speed grade, CLKIN tolerances, the PLL lock on hardware, CKRE=0
+and complete board timing; do not use the older TDM32 profile. The DSP3 reset
+on A9 is decoded from stock but not yet exercised on hardware.
 Once qualified, measure every lane and verify the intended two-block latency
 and DMA deadline on a muted setup before trusting audio. `wingSportArmed` only
 indicates local configuration; it is not frame sync or a return-valid signal.
