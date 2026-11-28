@@ -3,9 +3,9 @@
 #include <sru.h>
 #include "runtime.h"
 
-static unsigned char request[WING_REQUEST], reply[WING_REPLY];
+static unsigned char request[WING_REQUEST], reply[WING_IDENTIFY_REPLY];
 static unsigned received, sent;
-static int deselected, replying;
+static int deselected, replying; // replying is the reply length
 
 #define SLAVE_SPI (ISSEN | MSBF | SPIEN) /* 8-bit, CPOL=0, CPHA=0, core mode */
 
@@ -25,7 +25,7 @@ void wingRuntimeSpiInit(void) {
 
 /* Single writer on the audio thread, never called inside an audio block.
  * Require deselect after boot, and reset the byte state at each deselect. */
-void wingRuntimeSpiPoll(unsigned flags) {
+void wingRuntimeSpiPoll(const WingRuntimeState *state) {
     if (*pDPI_PIN_STAT & (1u << 3)) {
         if (!deselected) {
             *pSPICTL = 0;
@@ -45,10 +45,10 @@ void wingRuntimeSpiPoll(unsigned flags) {
         const unsigned data = *pRXSPI & 255u;
         if (received < WING_REQUEST) {
             request[received++] = data;
-            if (received == WING_REQUEST) replying = wingRuntimeRequest(request, reply, flags);
+            if (received == WING_REQUEST) replying = wingRuntimeRequest(request, reply, state);
         }
     }
     if (!(*pSPISTAT & TXS)) {
-        *pTXSPI = replying && sent < WING_REPLY ? reply[sent++] : 255;
+        *pTXSPI = sent < (unsigned)replying ? reply[sent++] : 255;
     }
 }

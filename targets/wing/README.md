@@ -25,8 +25,9 @@ Linear slot = `16 × lane + slot`; SPORT lanes are ordered A before B.
 ## WDSP v1 Identify (SS0)
 
 The FPGA consumes the one-byte core selector. Keep select low while sending
-the 40-byte DSP request and clocking 24 reply bytes plus eight extra polling
-bytes; scan for the reply magic after the request. Use the paired controller's
+the 40-byte DSP request and clocking 44 Identify reply bytes (24 for other
+operations) plus eight extra polling bytes; scan for the reply magic after the
+request. Use the paired controller's
 10 kHz mode-0 setting and allow at least 1 ms deselected before the next transfer.
 SPI pacing and turnaround are not qualified on hardware. SS1 is FPGA control.
 
@@ -38,6 +39,11 @@ SPI pacing and turnaround are not qualified on hardware. SS1 is FPGA control.
 | 12–35 | zero for Identify | 12–15 | core, status, SPORT flags, reserved (`0`) |
 | 36–39 | CRC32 over bytes 0–35 | 16–19 | echoed request CRC32 |
 | | | 20–23 | CRC32 over bytes 0–19 |
+| | | 24–27 | Identify only: ABI minor (`1`) |
+| | | 28–31 | fault cause |
+| | | 32–35 | audio blocks processed (wraps at 2³²) |
+| | | 36–39 | measured CCLK in Hz, `0` until measured |
+| | | 40–43 | CRC32 over bytes 0–39 |
 
 Multi-byte values are big-endian, CRC32 is IEEE. For core 1 and nonce
 `18274691`, send `57445350 18274691 00000001`, six zero words, then
@@ -45,8 +51,26 @@ Multi-byte values are big-endian, CRC32 is IEEE. For core 1 and nonce
 Changing the nonce to `19274691` without recomputing the CRC yields no reply,
 as do bad magic and wrong core. Other operations/addresses return status 1
 (unsupported); Identify returns status 0 without writing any setting. Flags
-are `1` for armed or `2` for local deadline fault; neither proves audio valid.
+are `1` for armed or `2` for a local fault; neither proves audio valid.
 An Identify reply does not authorize raising FS, return-valid, or unmute.
+
+ABI minor 1 appends bytes 24–43 to Identify only; bytes 0–23 are unchanged,
+so a v1.0 host that reads 24 bytes still accepts the reply. A v1.1 host checks
+the second CRC before using the block. Fault causes, valid once flags are `2`:
+`1` deadline (the next TX block was not copied before DMA reached it, or the
+loop woke more than one block late), `2` SPORT overflow/underflow (`DERR`),
+`3` stall (once any lane or the lane 0 block interrupt moved, the other lanes
+did not follow within 150,000 CCLK cycles). A faulted core disables its TX
+pins and only answers WDSP until reset.
+
+Blocks come from an interrupt after every RX lane 0 TCB, not from the
+three-entry ring position, so a wrapped ring cannot pass as on time. With FS
+idle nothing moves and the core stays armed with a constant block count; a
+host that sees the count stop while FS runs must treat the core as stalled.
+CCLK is the cycle count over 3000 blocks, one second at the FPGA's 48 kHz FS,
+updated every second; it reads `0` until FS has run for one second. It is only
+as accurate as FS. The firmware does not program the PLL, so this is the boot
+CCLK; slave TX needs at least 393,216,000 Hz.
 
 ## Local strip processing (DSP1–3)
 

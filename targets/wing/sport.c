@@ -1,6 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include <processor_include.h>
 #include <sru.h>
+#include <sys/platform.h>
+#include <services/int/adi_int.h>
+#define DO_CYCLE_COUNTS
+#include <cycle_count.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -9,6 +13,13 @@
 
 #define RING 3
 #define CP_ADDRESS 0x7ffffu
+#define PCI (1u << 19) /* chain pointer: interrupt after each TCB */
+#define DERR (DERR_A | DERR_B)
+/* One second of 16-frame blocks at 48 kHz: the CCLK cycles over it are its Hz. */
+#define CLOCK_BLOCKS (WING_SAMPLE_RATE / WING_BLOCK)
+/* Bound for the other lanes to follow lane 0, and for a block once any lane
+ * moved: one block period at the 21489's 450 MHz maximum CCLK, longer if slower. */
+#define STALL_CYCLES (450000000u / CLOCK_BLOCKS)
 
 /* Each SPORT DMA engine fetches the four words backwards, starting at II. */
 typedef struct {
@@ -19,6 +30,10 @@ static WingRxBlock rx[RING];
 static WingTxBlock tx[RING], render;
 static Tcb rxTcb[RING][WING_RX_LANES], txTcb[RING][WING_TX_LANES];
 volatile uint32_t wingSportArmed, wingAudioBlocks, wingAudioFault;
+/* Completed RX lane 0 TCBs. Unlike the ring position, it cannot alias a wrap. */
+static volatile uint32_t dmaBlocks, coreClockHz;
+static cycle_t clockStart;
+static WingRuntimeState state = {0, WING_FAULT_NONE, 0, 0};
 
 #define CLEAR_PIN(n) SRU(LOW, PBEN##n##_I)
 #define CLOCK_ROUTE(s, clk, fs) \
@@ -48,18 +63,34 @@ static uint32_t chain(const Tcb *tcb) {
     return (uint32_t)&tcb->index & CP_ADDRESS;
 }
 
+/* interrupt != 0 requests a SPORT interrupt after every TCB of lane 0. */
 static void makeRing(int lanes, Tcb tcb[RING][lanes], int32_t buffers[RING][lanes][WING_LANE_WORDS],
-                     volatile unsigned int *const cp[]) {
+                     volatile unsigned int *const cp[], int interrupt) {
     for (int block = 0; block < RING; ++block) {
         int next = (block + 1) % RING;
         for (int lane = 0; lane < lanes; ++lane) {
-            tcb[block][lane].next = chain(&tcb[next][lane]);
+            tcb[block][lane].next = chain(&tcb[next][lane]) | (interrupt && lane == 0 ? PCI : 0);
             tcb[block][lane].count = WING_LANE_WORDS;
             tcb[block][lane].modify = 1;
             tcb[block][lane].index = (uint32_t)&buffers[block][lane][0];
         }
     }
-    for (int lane = 0; lane < lanes; ++lane) *cp[lane] = chain(&tcb[0][lane]);
+    for (int lane = 0; lane < lanes; ++lane)
+        *cp[lane] = chain(&tcb[0][lane]) | (interrupt && lane == 0 ? PCI : 0);
+}
+
+/* RX lane 0 is SPORT0 on every core; SP0I is on P6I by default. */
+static void blockDone(uint32_t iid, void *arg) {
+    (void)iid; (void)arg;
+    const uint32_t n = ++dmaBlocks;
+    if (n == 1) {
+        START_CYCLE_COUNT(clockStart);
+    } else if ((n - 1) % CLOCK_BLOCKS == 0) {
+        uint32_t cycles;
+        STOP_CYCLE_COUNT(cycles, clockStart);
+        START_CYCLE_COUNT(clockStart);
+        coreClockHz = cycles;
+    }
 }
 
 static void configureSport(int sport, int dual, unsigned direction) {
@@ -88,8 +119,9 @@ static void armSport(void) {
     CLEAR_PIN(06); CLEAR_PIN(07); CLEAR_PIN(08); CLEAR_PIN(09); CLEAR_PIN(10);
     CLEAR_PIN(11); CLEAR_PIN(12); CLEAR_PIN(13); CLEAR_PIN(14); CLEAR_PIN(15);
     CLEAR_PIN(16); CLEAR_PIN(17); CLEAR_PIN(18); CLEAR_PIN(19); CLEAR_PIN(20);
-    makeRing(WING_RX_LANES, rxTcb, rx, rxCp);
-    makeRing(WING_TX_LANES, txTcb, tx, txCp);
+    makeRing(WING_RX_LANES, rxTcb, rx, rxCp, 1);
+    makeRing(WING_TX_LANES, txTcb, tx, txCp, 0);
+    adi_int_InstallHandler(ADI_CID_P6I, blockDone, 0, true);
 
 #define ARM_RX_SINGLE(s,a) CLOCKS(s, WING_RX_CLOCK, WING_RX_FS) RX(s,A,a) configureSport(s, 0, 0);
 #define ARM_RX_DUAL(s,a,b) CLOCKS(s, WING_RX_CLOCK, WING_RX_FS) RX(s,A,a) RX(s,B,b) configureSport(s, 1, 0);
@@ -105,27 +137,70 @@ static void armSport(void) {
  * holds the address of b+1. Wait for every lane, not just a master lane.
  * FPGA must keep FS idle until all SPORTs are armed and hold it continuous
  * thereafter. No claim of electrical/frame sync is made by this poll. */
-static int allAt(int nextTcb) {
+static int lanesAt(int nextTcb) {
+    int at = 0;
     for (int lane = 0; lane < WING_RX_LANES; ++lane)
-        if ((*rxCp[lane] & CP_ADDRESS) != chain(&rxTcb[nextTcb][lane])) return 0;
+        at += (*rxCp[lane] & CP_ADDRESS) == chain(&rxTcb[nextTcb][lane]);
     for (int lane = 0; lane < WING_TX_LANES; ++lane)
-        if ((*txCp[lane] & CP_ADDRESS) != chain(&txTcb[nextTcb][lane])) return 0;
-    return 1;
+        at += (*txCp[lane] & CP_ADDRESS) == chain(&txTcb[nextTcb][lane]);
+    return at;
+}
+
+static int sportError(void) {
+#define DERR_SINGLE(s,a) | (*ctl[s] & DERR)
+#define DERR_DUAL(s,a,b) DERR_SINGLE(s,a)
+    return 0 WING_RX_PORTS(DERR_DUAL, DERR_SINGLE) WING_TX_PORTS(DERR_DUAL, DERR_SINGLE);
+#undef DERR_SINGLE
+#undef DERR_DUAL
+}
+
+static void poll(void) {
+    state.blocks = wingAudioBlocks;
+    state.coreClockHz = coreClockHz;
+    wingRuntimeSpiPoll(&state);
+}
+
+static void fault(unsigned cause) {
+    enableTx(0);
+    wingAudioFault = cause;
+    state.flags = WING_FAULT;
+    state.fault = cause;
+    for (;;) poll(); // report the fault until external reset
 }
 
 int main(void) {
     armSport();
+    state.flags = WING_ARMED;
     wingRuntimeSpiInit();
-    for (int block = 0; ; block = (block + 1) % RING) {
-        int nextTcb = (block + 2) % RING;
-        while (!allAt(nextTcb)) wingRuntimeSpiPoll(WING_ARMED);
-        wingAudioProcess((const int32_t (*)[WING_LANE_WORDS])rx[block], render);
-        if (!allAt(nextTcb)) {
-            enableTx(0);
-            wingAudioFault = 1;
-            for (;;) wingRuntimeSpiPoll(WING_FAULT); // report fault until external reset
+    // done counts blocks modulo 2^32; block is its ring index (2^32 is not a multiple of 3).
+    for (uint32_t done = 0, block = 0; ; ++done, block = (block + 1) % RING) {
+        const int nextTcb = (block + 2) % RING;
+        const int lanes = WING_RX_LANES + WING_TX_LANES;
+        // Wait for lane 0 to finish block `done` and every lane to start the next.
+        // With FS idle nothing moves; once anything moved, the rest is bounded.
+        cycle_t waitStart;
+        int waiting = 0;
+        for (;;) {
+            const int at = lanesAt(nextTcb), finished = dmaBlocks - done != 0;
+            if (at == lanes && finished) break;
+            if (at || finished) {
+                if (!waiting) {
+                    START_CYCLE_COUNT(waitStart);
+                    waiting = 1;
+                } else {
+                    uint32_t waited;
+                    STOP_CYCLE_COUNT(waited, waitStart);
+                    if (waited > STALL_CYCLES) fault(WING_FAULT_STALL);
+                }
+            }
+            poll();
         }
+        if (dmaBlocks - done != 1) fault(WING_FAULT_DEADLINE); // more than one block late
+        wingAudioProcess((const int32_t (*)[WING_LANE_WORDS])rx[block], render);
         memcpy(tx[nextTcb], render, sizeof(render));
+        // After the copy: DMA must still be in block done + 1 on every lane.
+        if (dmaBlocks - done != 1 || lanesAt(nextTcb) != lanes) fault(WING_FAULT_DEADLINE);
+        if (sportError()) fault(WING_FAULT_OVERFLOW);
         ++wingAudioBlocks;
     }
 }
