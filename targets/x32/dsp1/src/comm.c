@@ -23,18 +23,6 @@
 */
 
 #include "comm.h"
-#include "channel_eq1084.h"
-#include "channel_eqp1a.h"
-
-void commApplyPendingChannelEq(void) {
-	const int channel = channelEq1084ApplyPending(dsp_settings.samplerate);
-	if (channel < 0) return;
-	channelEqp1aDisable(channel);
-	if (dsp.eqActive[channel]) {
-		memset(&dsp.peqStates_4BD_EQ[channel][0], 0, 2 * EQ_4BD_BANDS * sizeof(float));
-	}
-	dsp.eqActive[channel] = false;
-}
 
 void commExecCommand(unsigned short classId, unsigned short channel, unsigned short index, unsigned short valueCount, void* values) {
 	/*
@@ -65,16 +53,11 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 	's' sends to mixbus
 	'm' sends to matrix
 	'g' gate
-		index = gate type ID: 0 stock gate, 1 primary source expander
 	'e' equalizer
 		index 'l': lowcut
 		index 'e': eq
-		index 'n': 1084 channel EQ
-		index 'p': EQP-1A program EQ
 		index 'r': reset
 	'c' compressor
-		index 0: compressor settings, on/off and model ID (0 = stock, 1 = "160")
-		index 'd': "160" compressor settings
 	'a' auxiliary
 		index 0: led-control
 	*/
@@ -272,27 +255,13 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 				return;
 			}
 
-			// gate: threshold, gainmin (unused), attack, hold, release, enable
-			// PSE: threshold, depth, attack, hold, release, detector (0 off, 1 RMS, 2 peak), detector decay
-			{
-				bool pse = (index == OPENAUDIODSP_GATE_TYPE_PSE) && (valueCount == 7);
-				if (pse || ((index == OPENAUDIODSP_GATE_TYPE_STOCK) && (valueCount == 6))) {
-					sGate* gate = &dsp.dspChannelGate[channel];
-					gate->value_type = index;
-					gate->value_threshold_sq = floatValues[0] * floatValues[0];
-					gate->value_floor = pse ? floatValues[1] : 0.0f;
-					gate->value_coeff_attack = floatValues[2];
-					gate->value_hold_ticks = floatValues[3];
-					gate->value_coeff_release = floatValues[4];
-					gate->value_detector_decay = pse ? floatValues[6] : 0.0f;
-					if (pse) {
-						gate->value_detector = floatValues[5];
-						// the PSE has no hold; drop a hold left over from gate mode
-						dsp.gateState[channel].holdTimer = 0;
-					} else {
-						gate->value_detector = (floatValues[5] == 1.0f) ? OPENAUDIODSP_GATE_RMS : OPENAUDIODSP_GATE_OFF;
-					}
-				}
+			if (valueCount == 6) {
+				dsp.dspChannelGate[channel].value_threshold = floatValues[0];
+				dsp.dspChannelGate[channel].value_gainmin = floatValues[1];
+				dsp.dspChannelGate[channel].value_coeff_attack = floatValues[2];
+				dsp.dspChannelGate[channel].value_hold_ticks = floatValues[3];
+				dsp.dspChannelGate[channel].value_coeff_release = floatValues[4];
+				dsp.dspChannelGate[channel].value_enable = (floatValues[5] == 1.0f);
 			}
 			break;
 		case 'e': // Equalizer/Filter
@@ -314,30 +283,12 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 					}
 
 					if ((valueCount == (5 * EQ_4BD_BANDS) + 1) && (channel < CHANNELS_WITH_4BD_EQ)) {
-						channelEq1084Disable(channel);
-						channelEqp1aDisable(channel);
 						// copy biquad-coefficients
 						memcpy(&dsp.peqCoeffs_4BD_EQ[channel][0], &floatValues[0], (valueCount - 1) * sizeof(float));
 						dsp.eqActive[channel] = floatValues[5 * EQ_4BD_BANDS] != 0;
 					}
 					break;
-				case 'n': // 1084 instead of the stock PEQ
-					channelEq1084Queue(channel, valueCount, floatValues);
-					break;
-				case 'p': // EQP-1A program EQ instead of the stock PEQ
-					if (channelEqp1aConfigure(channel, valueCount, floatValues)) {
-						if ((valueCount > 1) && (channel < MAX_CHAN_FPGA)) {
-							channelEq1084Disable(channel);
-							if (dsp.eqActive[channel]) {
-								memset(&dsp.peqStates_4BD_EQ[channel][0], 0, 2 * EQ_4BD_BANDS * sizeof(float));
-							}
-							dsp.eqActive[channel] = false;
-						}
-					}
-					break;
 				case 'r': // reset channel-parameters
-					channelEq1084Disable(channel);
-					channelEqp1aDisable(channel);
 					if (channel < MAX_CHAN_FULLFEATURED) {
 						// init single-pole lowcut (50 Hz) and clear its state
 						dsp.lowcutCoeff[channel] = 0.993497573586;
@@ -375,7 +326,7 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 				return;
 			}
 
-			if ((index == 0) && (valueCount == 8)) {
+			if (valueCount == 7) {
 				dsp.dspChannelCompressor[channel].value_thresholdDb = floatValues[0];
 				//dsp.dspChannelCompressor[channel].value_threshold = dbToLinear_fast(floatValues[0]) * FLOAT_NORM_TO_INT32;
 				dsp.dspChannelCompressor[channel].value_1_minus_1_by_ratio = floatValues[1]; // here the precalculated (1.0f - 1.0f/ratio) is sent by OMC
@@ -383,17 +334,7 @@ void commExecCommand(unsigned short classId, unsigned short channel, unsigned sh
 				dsp.dspChannelCompressor[channel].value_coeff_attack = floatValues[3];
 				dsp.dspChannelCompressor[channel].value_hold_ticks = floatValues[4];
 				dsp.dspChannelCompressor[channel].value_coeff_release = floatValues[5];
-				dsp.compressorOn[channel] = (floatValues[6] == 1.0f);
-				dsp.compressorModel[channel] = compressorModelFromValue(floatValues[7]);
-				// the model ID selects which compressor runs on this channel; a "160" channel is
-				// not copied by the stock batch, the 160 batch writes its pre-fader output
-				dsp.compressorMode[channel] = dbx160Select(&dsp.dspChannelDbx160[channel], &dsp.dbx160State[channel],
-					dsp.compressorOn[channel], dsp.compressorModel[channel]);
-				dsp.dbx160ChannelCount = dbx160EnabledChannels(dsp.dspChannelDbx160, MAX_CHAN_FULLFEATURED, dsp.dbx160Channels);
-			} else if ((index == 'd') && (valueCount == 4)) {
-				// all values precalculated by OMC, see openaudiodsp/dbx160.h; on/off comes from the model selection
-				dbx160Configure(&dsp.dspChannelDbx160[channel], floatValues[0], floatValues[1],
-					floatValues[2], floatValues[3], dsp.dspChannelDbx160[channel].value_enable);
+				dsp.compressorEnable[channel] = (floatValues[6] == 1.0f);
 			}
 			break;
 		default:

@@ -47,11 +47,6 @@
 #include "audio.h"
 #include "fx.h"
 #include "spi.h"
-#include "comm.h"
-
-#if (SPI_DATA_DBX160_GAIN_STARTINDEX + MAX_CHAN_FULLFEATURED) > (SPI_DMA_COMMDATA_SIZE - 1)
-#error "The 160 gains do not fit in front of the SPI packet tail"
-#endif
 
 // global data
 volatile uint32_t cyclemap[CYCLEMAP_SIZE];
@@ -69,20 +64,13 @@ void openx32Init(void)
 		dsp_settings.trim_pu[ch] = 1.0f;
 
 		dsp.lowcutEnable[ch] = false;
-		dsp.dspChannelGate[ch].value_detector = OPENAUDIODSP_GATE_OFF;
+		dsp.dspChannelGate[ch].value_enable = false;
 		dsp.gateState[ch].envelope = 1.0f;
 
-		dsp.compressorOn[ch] = false;
-		dsp.compressorModel[ch] = COMPRESSOR_MODEL_STOCK;
-		dsp.compressorMode[ch] = COMPRESSOR_MODE_BYPASS;
+		dsp.compressorEnable[ch] = false;
 		dsp.compressorState[ch].envelope = 1.0f;
 		dsp.compressorState[ch].holdTimer = 0;
-		dbx160Configure(&dsp.dspChannelDbx160[ch], 0.0f, 0.0f, 0.0f, 0.0f, false);
-		dsp.dbx160State[ch].level = 0.0f;
-		dsp.dbx160State[ch].gain = 1.0f;
 	}
-
-	dsp.dbx160ChannelCount = 0;
 
 	for(int ch = 0; ch < CHANNELS_WITH_4BD_EQ; ch++)
 	{
@@ -124,7 +112,7 @@ int main()
 	// turn-off LED
 	sysreg_bit_set(sysreg_FLAGS, FLG7);
 
-	cyclemap[0] = 0; // audio block work, including deferred channel EQ update
+	cyclemap[0] = 0; // cycles in audioProcessData()
 	cyclemap[1] = 0; // DataInput
 	cyclemap[2] = 0; // InputDelay/Routing
 	cyclemap[3] = 0; // Lowcut
@@ -165,7 +153,6 @@ int main()
 			audioReady = false;
 			audioProcessData(); // process audio
 			spiTimeoutCounter++; // will be incremented every 333 microseconds
-			commApplyPendingChannelEq();
 
 			STOP_CYCLE_COUNT(cyclemap[0], cycletemp);
 		}
@@ -184,12 +171,6 @@ int main()
 			for (int i = 0; i < CYCLEMAP_SIZE; i++)
 			{
 				memcpy(&spiCommData[SPI_DATA_CYCLE_MAP_STARTINDEX + i], (uint32_t*)&cyclemap[i], sizeof(uint32_t));
-			}
-
-			// gain of the "160" compressor mode for the meter in OMC, copied only when OMC reads
-			for (int i = 0; i < MAX_CHAN_FULLFEATURED; i++)
-			{
-				spiCommData[SPI_DATA_DBX160_GAIN_STARTINDEX + i] = dsp.dbx160State[i].gain;
 			}
 
 			STOP_CYCLE_COUNT(cyclemap[23], cycletemp);

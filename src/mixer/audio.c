@@ -24,21 +24,14 @@
 
 #include "audio.h"
 #include "audio_io.h"
-#include "channel_eq1084.h"
-#include "channel_eqp1a.h"
 #include "fx.h"
 #include "openaudiodsp/compressor.h"
-#include "openaudiodsp/dbx160.h"
 #include "openaudiodsp/eq.h"
 #include "openaudiodsp/fader.h"
 #include "openaudiodsp/gate.h"
 
 #if SAMPLES_IN_BUFFER != OPENAUDIODSP_COMPRESSOR_BLOCK_SAMPLES
 #error "The compressor batch must use the target's audio block size"
-#endif
-
-#if SAMPLES_IN_BUFFER != OPENAUDIODSP_DBX160_BLOCK_SAMPLES
-#error "The 160 compressor batch must use the target's audio block size"
 #endif
 
 #if SAMPLES_IN_BUFFER != OPENAUDIODSP_EQ_BLOCK_SAMPLES
@@ -513,8 +506,6 @@ void audioProcessData(void)
 	eqProcessBatch(&audioBuffer[TAP_POST_EQ][DSP_BUF_IDX_DSPCHANNEL], dsp.eqActive,
 		&dsp.peqCoeffs_4BD_EQ[0][0], &dsp.peqStates_4BD_EQ[0][0],
 		CHANNELS_WITH_4BD_EQ - MAX_MAIN, EQ_4BD_BANDS);
-	channelEq1084Process(&audioBuffer[TAP_POST_EQ][DSP_BUF_IDX_DSPCHANNEL]);
-	channelEqp1aProcess(&audioBuffer[TAP_POST_EQ][DSP_BUF_IDX_DSPCHANNEL]);
 #if DEBUG_COUNT_CYCLES_DETAIL
 	STOP_CYCLE_COUNT(cyclemap[5], cycletemp);
 #endif
@@ -533,12 +524,8 @@ void audioProcessData(void)
 	//				        |___/
 	compressorProcessBatch(&audioBuffer[TAP_POST_EQ][DSP_BUF_IDX_DSPCHANNEL],
 		&audioBuffer[TAP_PRE_FADER][DSP_BUF_IDX_DSPCHANNEL],
-		dsp.dspChannelCompressor, dsp.compressorState, dsp.compressorMode,
+		dsp.dspChannelCompressor, dsp.compressorState, dsp.compressorEnable,
 		MAX_CHAN_FULLFEATURED, INT32_TO_FLOAT_NORM);
-	// "160" compressor mode: the stock batch skips these channels, this one writes post-EQ -> pre-fader
-	dbx160ProcessBatch(&audioBuffer[TAP_POST_EQ][DSP_BUF_IDX_DSPCHANNEL],
-		&audioBuffer[TAP_PRE_FADER][DSP_BUF_IDX_DSPCHANNEL],
-		dsp.dspChannelDbx160, dsp.dbx160State, dsp.dbx160Channels, dsp.dbx160ChannelCount);
 
     // bypass: channels that don't have full-featured processing
     int bypassStart = DSP_BUF_IDX_DSPCHANNEL + MAX_CHAN_FULLFEATURED;

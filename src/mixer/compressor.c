@@ -26,14 +26,12 @@ void compressorProcessBatch(
     float input[][OPENAUDIODSP_COMPRESSOR_BLOCK_SAMPLES],
     float output[][OPENAUDIODSP_COMPRESSOR_BLOCK_SAMPLES],
     const sCompressor* restrict settings, sCompressorState* restrict states,
-    const unsigned char modes[], int channelCount, float inputScale) {
+    const bool enabled[], int channelCount, float inputScale) {
     for (int channel = 0; channel < channelCount; channel++) {
         float* src = input[channel];
         float* dst = output[channel];
-        if (modes && modes[channel] != COMPRESSOR_MODE_PROCESS) {
-            if (modes[channel] == COMPRESSOR_MODE_BYPASS && src != dst) {
-                memcpy(dst, src, sizeof(input[channel]));
-            }
+        if (enabled && !enabled[channel]) {
+            if (src != dst) memcpy(dst, src, sizeof(input[channel]));
             continue;
         }
         float makeUp = settings[channel].value_makeup;

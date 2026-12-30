@@ -11,7 +11,7 @@ static const float q28 = 268435456.0f;
 sGate wingGates[WING_STRIPS];
 bool wingEqEnabled[WING_USED_SLOTS];
 float pm wingEqCoefficients[WING_USED_SLOTS * 5 * bands];
-unsigned char wingCompEnabled[WING_USED_SLOTS]; // COMPRESSOR_MODE_*
+bool wingCompEnabled[WING_USED_SLOTS];
 sCompressor wingCompressor[WING_USED_SLOTS];
 
 static sGateState gateState[WING_STRIPS];
@@ -21,7 +21,7 @@ static float samples[WING_USED_SLOTS][WING_BLOCK];
 
 static bool enabled(int slot) {
     return wingEqEnabled[slot] || wingCompEnabled[slot] ||
-        (slot < WING_STRIPS && wingGates[slot].value_detector != OPENAUDIODSP_GATE_OFF);
+        (slot < WING_STRIPS && wingGates[slot].value_enable);
 }
 
 static int32_t toWire(float sample) {

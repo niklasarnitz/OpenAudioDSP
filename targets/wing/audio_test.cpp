@@ -8,7 +8,7 @@
 #include "openaudiodsp/gate.h"
 extern sGate wingGates[];
 extern bool wingEqEnabled[];
-extern unsigned char wingCompEnabled[];
+extern bool wingCompEnabled[];
 extern sCompressor wingCompressor[];
 extern float pm wingEqCoefficients[];
 #endif
@@ -171,12 +171,12 @@ int main(void) {
     const int gate = WING_DSP == 1 ? 55 : WING_DSP == 2 ? 49 : 23;
     const int comp = 15;
     const int fxReturn = gate + 1;
-    wingGates[gate].value_detector = OPENAUDIODSP_GATE_RMS;
-    wingGates[gate].value_threshold_sq = 0.25f;
+    wingGates[gate].value_enable = true;
+    wingGates[gate].value_threshold = 0.5f;
     wingGates[gate].value_coeff_attack = 1.0f;
     wingGates[gate].value_coeff_release = 1.0f;
     wingGates[gate].value_hold_ticks = 1;
-    wingCompEnabled[comp] = COMPRESSOR_MODE_PROCESS;
+    wingCompEnabled[comp] = true;
     wingCompressor[comp].value_makeup = 0.5f;
     wingCompressor[comp].value_coeff_release = 1.0f;
     for (int n = 0; n < 16; ++n) {
@@ -194,7 +194,7 @@ int main(void) {
     for (int n = 0; n < 16; ++n) word(rx, eq, n) = (n - 5) * 0x01000000;
 #endif
     if (WING_DSP != 2) {
-        wingCompEnabled[fxReturn] = COMPRESSOR_MODE_PROCESS;
+        wingCompEnabled[fxReturn] = true;
         wingCompressor[fxReturn].value_makeup = 0.25f;
         wingCompressor[fxReturn].value_coeff_release = 1.0f;
         for (int n = 0; n < 16; ++n) word(rx, fxReturn, n) = 0x08000000;
